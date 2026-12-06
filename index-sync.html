@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ระบบเรียกคิว</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Thai:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#f6f4ef;--card:#fff;--text:#1d1d1b;--muted:#6b6b66;--line:#e2ded4;--prog:#d97706;--progbg:#fff4e0;--ready:#15803d;--readybg:#e4f6ea;--btn:#1d1d1b;--btntext:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#161614;--card:#222220;--text:#f2f0ea;--muted:#a3a29a;--line:#363632;--prog:#fbbf24;--progbg:#3a2d12;--ready:#4ade80;--readybg:#12301d;--btn:#f2f0ea;--btntext:#161614}}
+:root[data-theme="dark"]{--bg:#161614;--card:#222220;--text:#f2f0ea;--muted:#a3a29a;--line:#363632;--prog:#fbbf24;--progbg:#3a2d12;--ready:#4ade80;--readybg:#12301d;--btn:#f2f0ea;--btntext:#161614}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:"Noto Sans Thai",system-ui,sans-serif;min-height:100vh}
+.wrap{max-width:1500px;margin:0 auto;padding:20px 16px 40px}
+h1{font-size:34px;margin:0 0 16px;font-weight:800}
+.setup{max-width:420px;margin:12vh auto;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:28px;text-align:center}
+.setup p{color:var(--muted);margin:6px 0 18px}
+input{font:inherit;font-size:28px;text-align:center;width:100%;padding:12px;border-radius:12px;border:2px solid var(--line);background:var(--bg);color:var(--text);margin-bottom:14px}
+button{font:inherit;font-weight:600;cursor:pointer;border:0;border-radius:12px;padding:14px 18px;background:var(--btn);color:var(--btntext)}
+button.ghost{background:transparent;color:var(--muted);border:1px solid var(--line);padding:12px 18px;font-size:18px}
+.full{width:100%;font-size:18px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:16px}
+.issue{display:flex;align-items:center;gap:14px;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 18px;margin-bottom:18px;flex-wrap:wrap}
+.issue .next{font-size:20px;color:var(--muted)}
+.issue .next b{display:block;font-size:84px;color:var(--text);line-height:1.1}
+.issue button{font-size:30px;padding:24px 44px;margin-left:auto}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+@media (max-width:640px){.cols{grid-template-columns:1fr}}
+.col{border-radius:20px;padding:18px;min-height:420px}
+.col.p{background:var(--progbg)}.col.r{background:var(--readybg)}
+.col h2{margin:0 0 16px;font-size:28px;display:flex;justify-content:space-between;align-items:center}
+.col.p h2{color:var(--prog)}.col.r h2{color:var(--ready)}
+.count{font-size:22px;background:var(--card);color:var(--text);border-radius:99px;padding:2px 12px}
+.list{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:14px}
+.q{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:16px;text-align:center}
+.q .n{font-size:96px;font-weight:800;line-height:1.1}
+.col.p .n{color:var(--prog)}.col.r .n{color:var(--ready)}
+.q button{width:100%;margin-top:10px;padding:18px 10px;font-size:22px}
+.empty{color:var(--muted);text-align:center;padding:40px 0;font-size:24px}
+.q[data-n]{cursor:grab;user-select:none;-webkit-user-select:none;touch-action:none}
+.col.over{outline:3px dashed var(--text);outline-offset:-3px}
+.hint{font-size:18px;color:var(--muted);margin:0 0 12px}
+.confirm{display:none;gap:8px;align-items:center;font-size:18px;color:var(--muted)}
+.confirm.show{display:flex}
+.stat{font-size:17px;color:var(--muted);margin-right:6px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"></div>
+<script>
+// ===== ตั้งค่า: ใส่ URL ของ Firebase Realtime Database เพื่อให้ซิงค์หลายเครื่อง =====
+// ตัวอย่าง: "https://queue-board-811b7-default-rtdb.asia-southeast1.firebasedatabase.app/"
+// ถ้าเว้นว่างไว้ แอปจะทำงานแบบเครื่องเดียว (เก็บในเบราว์เซอร์)
+var DB_URL="https://queue-board-811b7-default-rtdb.asia-southeast1.firebasedatabase.app/";
+var POLL_MS=1500;
+var KEY="queue-board-v2";
+var D={},app=document.getElementById("app");
+var confirming=false,dragging=false,pending=0,online=true,lastJSON="";
+var BASE=DB_URL?DB_URL.replace(/\/+$/,"")+"/queue":"";
+function pad(n){return String(n).padStart(3,"0");}
+
+try{var raw=localStorage.getItem(KEY);if(raw&&!BASE)D=JSON.parse(raw)||{};}catch(e){}
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(D));}catch(e){}}
+
+function setPath(path,val){
+  if(!path){D=val||{};return;}
+  var p=path.split("/"),o=D;
+  for(var i=0;i<p.length-1;i++){if(typeof o[p[i]]!=="object"||o[p[i]]===null)o[p[i]]={};o=o[p[i]];}
+  o[p[p.length-1]]=val;
+}
+async function put(path,val){
+  setPath(path,val);render();
+  if(!BASE){saveLocal();return;}
+  pending++;
+  try{
+    var r=await fetch(BASE+(path?"/"+path:"")+".json",{method:"PUT",body:JSON.stringify(val)});
+    if(!r.ok)throw new Error(r.status);
+    online=true;
+  }catch(e){online=false;}
+  pending--;render();
+}
+async function fetchData(){
+  var r=await fetch(BASE+".json",{cache:"no-store"});
+  if(!r.ok)throw new Error(r.status);
+  return (await r.json())||{};
+}
+async function poll(){
+  if(!BASE||dragging||pending>0)return;
+  try{
+    var d=await fetchData();online=true;
+    if(dragging||pending>0)return;
+    var j=JSON.stringify(d);
+    if(j!==lastJSON){lastJSON=j;D=d;render();}
+    else if(!online)render();
+  }catch(e){if(online){online=false;render();}}
+}
+function derive(){
+  var q=D.q||{},ks=Object.keys(q).map(Number).filter(function(n){return !isNaN(n);}).sort(function(a,b){return a-b;});
+  var base=typeof D.base==="number"?D.base:null,max=base===null?0:base,prog=[],ready=[];
+  ks.forEach(function(n){if(n>max)max=n;if(q[n]==="prog")prog.push(n);else if(q[n]==="ready")ready.push(n);});
+  return {started:base!==null,next:max+1,prog:prog,ready:ready};
+}
+function setLane(n,lane){put("q/"+n,lane);}
+async function issue(){
+  if(BASE){try{var d=await fetchData();if(pending===0){D=d;}}catch(e){}}
+  setLane(derive().next,"prog");
+}
+
+function render(){
+  var s=derive();
+  if(!s.started){
+    app.innerHTML='<div class="setup"><h1>เริ่มนับคิว</h1><p>ใส่เลขคิวแรก คิวถัดไปจะ +1 ให้อัตโนมัติ</p>'+
+      '<input id="start" type="text" inputmode="numeric" maxlength="3" placeholder="001" value="001">'+
+      '<button class="full" id="go">เริ่ม</button></div>';
+    var inp=document.getElementById("start");
+    inp.oninput=function(){inp.value=inp.value.replace(/\D/g,"").slice(0,3);};
+    document.getElementById("go").onclick=function(){
+      var v=parseInt(inp.value,10);if(isNaN(v)||v<0)v=1;
+      put("",{base:v-1});
+    };
+    return;
+  }
+  var st=BASE?(online?"● ซิงค์ทุกเครื่อง":"○ เชื่อมต่อไม่ได้"):"บันทึกในเครื่องนี้เท่านั้น";
+  var h='<div class="top"><h1>ระบบเรียกคิว</h1><div style="display:flex;gap:8px;align-items:center"><span class="stat">'+st+'</span>'+
+    '<span class="confirm'+(confirming?' show':'')+'">ล้างข้อมูลทั้งหมด? <button class="ghost" id="yes">ยืนยัน</button><button class="ghost" id="no">ยกเลิก</button></span>'+
+    '<button class="ghost" id="reset"'+(confirming?' style="display:none"':'')+'>เริ่มใหม่</button></div></div>';
+  h+='<div class="issue"><div class="next">คิวถัดไปที่จะออก<b>'+pad(s.next)+'</b></div><button id="add">+ ออกคิวใหม่</button></div>';
+  h+='<p class="hint">ลากการ์ดคิวไปวางที่อีกเลนเพื่อย้ายสถานะได้ (ลากกลับก็ได้)</p><div class="cols">';
+  h+='<div class="col p" data-lane="prog"><h2>กำลังทำ (In progress)<span class="count">'+s.prog.length+'</span></h2><div class="list">';
+  if(!s.prog.length)h+='<div class="empty">ไม่มีคิว</div>';
+  s.prog.forEach(function(n){h+='<div class="q" data-n="'+n+'" data-lane="prog"><div class="n">'+pad(n)+'</div><button data-ready="'+n+'">พร้อมเสิร์ฟ ✓</button></div>';});
+  h+='</div></div>';
+  h+='<div class="col r" data-lane="ready"><h2>พร้อมเสิร์ฟ<span class="count">'+s.ready.length+'</span></h2><div class="list">';
+  if(!s.ready.length)h+='<div class="empty">ไม่มีคิว</div>';
+  s.ready.forEach(function(n){h+='<div class="q" data-n="'+n+'" data-lane="ready"><div class="n">'+pad(n)+'</div><button data-done="'+n+'">รับแล้ว</button></div>';});
+  h+='</div></div></div>';
+  app.innerHTML=h;
+  document.getElementById("add").onclick=issue;
+  document.getElementById("reset").onclick=function(){confirming=true;render();};
+  var y=document.getElementById("yes"),n=document.getElementById("no");
+  if(y)y.onclick=function(){confirming=false;put("",{});};
+  if(n)n.onclick=function(){confirming=false;render();};
+  app.querySelectorAll("[data-ready]").forEach(function(b){b.onclick=function(){setLane(b.getAttribute("data-ready"),"ready");};});
+  app.querySelectorAll("[data-done]").forEach(function(b){b.onclick=function(){setLane(b.getAttribute("data-done"),"done");};});
+  app.querySelectorAll('.q[data-n]').forEach(function(c){
+    c.onpointerdown=function(e){
+      if(e.target.closest('button'))return;
+      var num=c.getAttribute('data-n'),lane=c.getAttribute('data-lane');
+      var w=c.offsetWidth,g=c.cloneNode(true);
+      var gb=g.querySelector('button');if(gb)gb.style.display='none';
+      g.style.cssText='position:fixed;z-index:99;pointer-events:none;opacity:.9;box-shadow:0 8px 24px rgba(0,0,0,.3);width:'+w+'px;left:'+(e.clientX-w/2)+'px;top:'+(e.clientY-40)+'px';
+      document.body.appendChild(g);c.style.opacity='.35';dragging=true;
+      var hover=null;
+      function colAt(x,y){var el=document.elementFromPoint(x,y);return el?el.closest('.col'):null;}
+      function mv(ev){
+        g.style.left=(ev.clientX-w/2)+'px';g.style.top=(ev.clientY-40)+'px';
+        var col=colAt(ev.clientX,ev.clientY);
+        if(hover&&hover!==col)hover.classList.remove('over');
+        hover=col;if(col)col.classList.add('over');
+      }
+      function end(ev,drop){
+        window.removeEventListener('pointermove',mv);
+        window.removeEventListener('pointerup',up);
+        window.removeEventListener('pointercancel',cancel);
+        g.remove();dragging=false;
+        var col=drop?colAt(ev.clientX,ev.clientY):null;
+        var to=col?col.getAttribute('data-lane'):null;
+        if(to&&to!==lane)setLane(num,to);else render();
+      }
+      function up(ev){end(ev,true);}
+      function cancel(ev){end(ev,false);}
+      window.addEventListener('pointermove',mv);
+      window.addEventListener('pointerup',up);
+      window.addEventListener('pointercancel',cancel);
+      e.preventDefault();
+    };
+  });
+}
+render();
+if(BASE){poll();setInterval(poll,POLL_MS);}
+</script>
+</body>
+</html>
